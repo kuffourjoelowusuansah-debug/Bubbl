@@ -1,0 +1,115 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { createClient } from '@supabase/supabase-js';
+import MuxPlayer from '@mux/mux-player-react';
+import { Heart, MessageCircle, Share2, PlusCircle, User } from 'lucide-react';
+
+// 1. CONFIGURATION: Replace with your actual project keys
+const supabase = createClient('YOUR_SUPABASE_URL', 'YOUR_ANON_KEY');
+
+// --- MAIN APP COMPONENT ---
+export default function BubbleApp() {
+  const [videos, setVideos] = useState([]);
+  const [user, setUser] = useState(null);
+  const [uploading, setUploading] = useState(false);
+
+  useEffect(() => {
+    fetchFeed();
+    // Check for existing session
+    supabase.auth.getSession().then(({ data: { session } }) => setUser(session?.user));
+  }, []);
+
+  const fetchFeed = async () => {
+    const { data } = await supabase.from('videos').select('*').order('created_at', { ascending: false });
+    if (data) setVideos(data);
+  };
+
+  const handleUpload = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    setUploading(true);
+    
+    // Logic: 1. Upload to Supabase Storage -> 2. Process via Mux -> 3. Save to Table
+    // For this prototype, we'll assume the URL is ready after storage upload
+    const fileExt = file.name.split('.').pop();
+    const fileName = `${Math.random()}.${fileExt}`;
+    
+    const { data, error } = await supabase.storage.from('bubbles').upload(fileName, file);
+    
+    if (data) {
+      const { data: urlData } = supabase.storage.from('bubbles').getPublicUrl(fileName);
+      await supabase.from('videos').insert([{ video_url: urlData.publicUrl, playback_id: 'sample-id' }]);
+      fetchFeed();
+    }
+    setUploading(false);
+  };
+
+  return (
+    <div className="flex justify-center bg-black h-screen overflow-hidden">
+      {/* Main Feed Container */}
+      <div className="relative w-full max-w-[450px] h-full overflow-y-scroll snap-y snap-mandatory scrollbar-hide border-x border-gray-800">
+        
+        {videos.map((vid) => (
+          <VideoCard key={vid.id} video={vid} />
+        ))}
+
+        {/* Bottom Navigation Bar */}
+        <nav className="absolute bottom-0 w-full flex justify-around items-center p-4 bg-black/80 backdrop-blur-md border-t border-white/10 text-white z-50">
+          <button className="flex flex-col items-center"><User size={24} /><span className="text-[10px]">Home</span></button>
+          <label className="cursor-pointer">
+            <input type="file" className="hidden" onChange={handleUpload} disabled={uploading} />
+            <PlusCircle size={40} className={uploading ? "animate-spin text-cyan-400" : "text-white"} />
+          </label>
+          <button className="flex flex-col items-center"><User size={24} /><span className="text-[10px]">Profile</span></button>
+        </nav>
+      </div>
+    </div>
+  );
+}
+
+// --- VIDEO CARD COMPONENT ---
+function VideoCard({ video }) {
+  const [liked, setLiked] = useState(false);
+
+  return (
+    <div className="relative w-full h-full snap-start bg-black flex items-center">
+      {/* Professional Mux Player */}
+      <MuxPlayer
+        playbackId={video.playback_id}
+        streamType="on-demand"
+        autoPlay="muted"
+        loop
+        className="w-full h-full object-cover"
+      />
+
+      {/* Bubble Glassmorphism Sidebar */}
+      <div className="absolute bottom-24 right-4 flex flex-col items-center space-y-6 z-10">
+        <div className="flex flex-col items-center group cursor-pointer" onClick={() => setLiked(!liked)}>
+          <div className={`p-3 rounded-full backdrop-blur-lg border border-white/20 ${liked ? 'bg-red-500' : 'bg-white/10'}`}>
+            <Heart size={28} color="white" fill={liked ? "white" : "none"} />
+          </div>
+          <p className="text-white text-xs mt-1 font-bold">1.2k</p>
+        </div>
+
+        <div className="flex flex-col items-center bg-white/10 p-3 rounded-full backdrop-blur-lg border border-white/20">
+          <MessageCircle size={28} color="white" />
+          <p className="text-white text-xs mt-1 font-bold">45</p>
+        </div>
+
+        <div className="flex flex-col items-center bg-white/10 p-3 rounded-full backdrop-blur-lg border border-white/20">
+          <Share2 size={28} color="white" />
+          <p className="text-white text-xs mt-1 font-bold">Share</p>
+        </div>
+      </div>
+
+      {/* Bottom Info Overlay */}
+      <div className="absolute bottom-20 left-4 text-white p-4 max-w-[80%] z-10">
+        <h3 className="font-bold text-lg mb-1 italic">@bubble_creator</h3>
+        <p className="text-sm opacity-90 line-clamp-2">{video.caption || "Exploring the new Bubble world! #trending #bubbles"}</p>
+        <div className="flex items-center mt-3 bg-white/10 w-fit px-3 py-1 rounded-full text-xs">
+          <span className="mr-2 animate-pulse">🎵</span>
+          <span>Original Sound - Bubble Beats</span>
+        </div>
+      </div>
+    </div>
+  );
+}
